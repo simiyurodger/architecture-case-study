@@ -231,7 +231,7 @@ class LendingPlatformE2ETest {
         .then()
                 .statusCode(200)
                 .body("status", equalTo("CLOSED"))
-                .body("outstandingBalance", equalTo(0))
+                .body("outstandingBalance", comparesEqualTo(BigDecimal.ZERO))
                 .body("installments.status", everyItem(equalTo("PAID")));
 
         await().atMost(Duration.ofSeconds(15))
@@ -242,7 +242,7 @@ class LendingPlatformE2ETest {
                             .get("/api/v1/customers/{customerId}", customerId)
                     .then()
                         .statusCode(200)
-                        .body("loanLimit.utilizedLimit", equalTo(0))
+                        .body("loanLimit.utilizedLimit", comparesEqualTo(BigDecimal.ZERO))
                         .body("loanLimit.availableLimit", comparesEqualTo(new BigDecimal("100000.00")));
 
                     given()
