@@ -51,7 +51,7 @@ public abstract class AbstractOutboxRelay {
                 outboxRepository.markPublished(event.getId(), Instant.now());
                 log.debug("Published outbox event id={} type={}", event.getId(), event.getEventType());
             } catch (Exception ex) {
-                int attempts = event.getRetryCount() + 1;
+                int attempts = event.getRetryCount();
                 OutboxStatus nextStatus = attempts >= MAX_RETRIES ? OutboxStatus.FAILED : OutboxStatus.PENDING;
                 outboxRepository.recordFailure(
                         event.getId(),
