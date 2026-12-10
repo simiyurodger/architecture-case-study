@@ -24,6 +24,7 @@ import com.lending.data.enums.DomainEnums.LoanStatus;
 import com.lending.data.enums.DomainEnums.LoanStructure;
 import com.lending.data.enums.DomainEnums.OutboxStatus;
 import com.lending.data.enums.DomainEnums.TenureUnit;
+import com.lending.data.repository.command.CustomerCommandRepository;
 import com.lending.data.repository.command.LoanCommandRepository;
 import com.lending.data.repository.command.OutboxEventCommandRepository;
 import com.lending.data.repository.query.CustomerQueryRepository;
@@ -59,6 +60,7 @@ public class LoanCommandService {
     private final LoanQueryRepository loanQueryRepository;
     private final CustomerQueryRepository customerQueryRepository;
     private final ProductQueryRepository productQueryRepository;
+    private final CustomerCommandRepository customerCommandRepository;
     private final OutboxEventCommandRepository outboxRepository;
     private final EntityManager entityManager;
     private final JdbcTemplate jdbcTemplate;
@@ -95,6 +97,17 @@ public class LoanCommandService {
 
         BigDecimal originationFees = calculateOriginationFees(product, req.principalAmount());
         BigDecimal totalRepayable = req.principalAmount().add(originationFees);
+        int reserved = customerCommandRepository.reserveLimit(
+                customer.getId(),
+                req.principalAmount()
+        );
+        if (reserved != 1) {
+            throw BusinessException.unprocessable(
+                    "INSUFFICIENT_CREDIT_LIMIT",
+                    "Requested principal (" + req.principalAmount() +
+                            ") exceeds customer available limit"
+            );
+        }
 
         String reference = hasIdempotencyKey ? idempotencyKey.trim() : generateLoanReference();
 
@@ -237,6 +250,13 @@ public class LoanCommandService {
                 .paidAt(Instant.now())
                 .build();
         entityManager.persist(repayment);
+
+        if (totalAllocatedToPrincipal.compareTo(BigDecimal.ZERO) > 0) {
+            customerCommandRepository.releaseLimit(
+                    savedLoan.getCustomerId(),
+                    totalAllocatedToPrincipal
+            );
+        }
 
         LoanRepaidEvent eventPayload = new LoanRepaidEvent(
                 savedLoan.getId(),
