@@ -267,9 +267,9 @@ Pushes to `main` and pull requests run GitHub Actions in four stages:
 3. Run migration and service integration tests.
 4. Start Docker infrastructure and all services, then run the end-to-end acceptance suite.
 
-The build stage creates and stores the project Maven packages. Unit, integration, and acceptance jobs restore those packages instead of rebuilding the full application.
+The build stage creates and stores the project Maven packages for the acceptance job. Unit and integration jobs use Maven reactor dependencies and do not need downloaded build artifacts.
 
-Before these stages, the workflow runs CodeQL and OWASP dependency checks. Pull requests also run GitHub dependency review for newly introduced high-severity vulnerabilities.
+Before these stages, the workflow runs OWASP dependency checks. Enable GitHub CodeQL default setup in repository settings for static analysis. Pull requests also run GitHub dependency review for newly introduced high-severity vulnerabilities.
 
 The workflow is in [.github/workflows/ci.yml](/workspaces/architecture-case-study/.github/workflows/ci.yml). It runs on every push to `main`, so direct pushes receive the same build and test protection. Pull requests run the same checks plus dependency review. To require checks before merging pull requests, enable branch protection for `main`.
 
