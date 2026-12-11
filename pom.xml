@@ -23,7 +23,7 @@
         <spring-cloud.version>2024.0.0</spring-cloud.version>
         <testcontainers.version>1.20.4</testcontainers.version>
         <logstash-logback-encoder.version>8.0</logstash-logback-encoder.version>
-        <springdoc-openapi.version>2.7.0</springdoc-openapi.version>
+        <springdoc-openapi.version>3.2.1</springdoc-openapi.version>
     </properties>
 
     <modules>
