@@ -64,5 +64,10 @@ class SchemaValidationTest {
         Integer templateCount = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM notification_templates WHERE active = true", Integer.class);
         assertThat(templateCount).isGreaterThanOrEqualTo(5);
+
+        Integer dueReminderCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM notification_templates WHERE event_type = 'loan.due.reminder'",
+                Integer.class);
+        assertThat(dueReminderCount).isEqualTo(2);
     }
 }
