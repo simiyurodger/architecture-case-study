@@ -1,440 +1,206 @@
 # Architecture Case Study
 
-## Project overview
+## What this system does
 
-This project is a Spring Boot lending platform built as cooperating microservices:
+This project is a Spring Boot lending platform. It supports the main work needed to run a small lending business:
 
-- API Gateway receives external HTTP requests and routes them to downstream services.
-- Customer Service manages customer profiles and credit limits.
-- Product Service manages loan products and fee rules.
-- Loan Service creates loans, schedules installments, records repayments, and runs loan maintenance jobs.
-- Notification Service renders and records customer notifications.
-- PostgreSQL stores the application data.
-- RabbitMQ delivers loan lifecycle events.
-- Redis supports gateway rate limiting and product caching.
-- Zipkin receives distributed trace data.
-- Flyway creates and migrates the database schema.
+- Onboard customers and maintain credit limits.
+- Configure loan products, tenure, billing, and fees.
+- Originate loans and create repayment schedules.
+- Record repayments and update customer limits.
+- Detect overdue loans and apply configured fees.
+- Cancel or write off loans.
+- Send customer notifications.
+- Record audit and operational information.
+
+The application is implemented as cooperating Spring Boot services. A shared PostgreSQL database keeps the case study simple while each module owns a clear business area.
+
+## How the business flow works
+
+A request usually enters through the API Gateway. The gateway applies rate limiting and trace context, then routes the request to the correct service.
+
+1. Customer Service creates a customer and a credit limit.
+2. Product Service creates an active loan product and its fee rules.
+3. Loan Service checks the customer limit, product rules, and requested amount.
+4. Loan Service reserves the principal, creates the loan, and builds the installment schedule.
+5. Loan Service writes the loan and a loan-disbursed event to PostgreSQL in one transaction.
+6. The outbox relay publishes the event to RabbitMQ.
+7. Notification Service receives the event and creates a customer notification.
+8. Repayment Service logic inside Loan Service allocates payment to fees and principal.
+9. Loan Service closes or updates the loan and releases the repaid principal from the customer limit.
+10. The repayment event follows the same outbox and notification flow.
+
+Scheduled loan maintenance finds overdue installments, applies daily or late fees, sends due reminders, and moves eligible loans to written-off status.
 
 ## End-to-end flow
-
-The sequence diagram covers the main happy paths and background processes.
 
 ```mermaid
 sequenceDiagram
     actor Client
     participant Gateway as API Gateway
-    participant Redis
     participant Customer as Customer Service
     participant Product as Product Service
     participant Loan as Loan Service
     participant DB as PostgreSQL
     participant MQ as RabbitMQ
     participant Notification as Notification Service
-    participant Zipkin
 
-    rect rgb(245, 247, 250)
-        Note over Client,Zipkin: Request handling and tracing
-        Client->>Gateway: HTTP API request
-        Gateway->>Redis: Read or update rate limit
-        Redis-->>Gateway: Rate limit result
-        alt Limit exceeded
-            Gateway-->>Client: 429 Too Many Requests
-        else Limit allowed
-            Gateway->>Gateway: Add trace context
-            Gateway-->>Zipkin: Export trace
-        end
+    Client->>Gateway: HTTP request
+    Gateway->>Gateway: Apply rate limit and correlation ID
+
+    alt Customer request
+        Gateway->>Customer: Route customer API
+        Customer->>DB: Create or update customer and limit
+        DB-->>Customer: Saved customer
+        Customer-->>Gateway: Customer response
+    else Product request
+        Gateway->>Product: Route product API
+        Product->>DB: Create or update product and fees
+        DB-->>Product: Saved product
+        Product-->>Gateway: Product response
+    else Loan request
+        Gateway->>Loan: Route loan API
+        Loan->>DB: Load customer, limit, product, and loan
+        DB-->>Loan: Current business data
+        Loan->>Loan: Validate, calculate fees, or allocate repayment
+        Loan->>DB: Save domain data and outbox event
+        DB-->>Loan: Transaction committed
+        Loan-->>Gateway: Loan response
+
+        Loan->>MQ: Relay outbox event
+        MQ->>Notification: Deliver loan lifecycle event
+        Notification->>DB: Find template and record notification
     end
 
-    rect rgb(240, 248, 255)
-        Note over Client,DB: Customer creation
-        Gateway->>Customer: POST /api/v1/customers
-        Customer->>DB: Validate duplicate email and phone
-        DB-->>Customer: No duplicate
-        Customer->>DB: Insert customer and loan limit
-        DB-->>Customer: Customer saved
-        Customer-->>Gateway: 201 CustomerProfileResponse
-        Gateway-->>Client: 201 CustomerProfileResponse
+    Gateway-->>Client: HTTP response
+
+    loop Scheduled maintenance
+        Loan->>DB: Find overdue or upcoming installments
+        DB-->>Loan: Installments
+        Loan->>Loan: Apply status and fee rules
+        Loan->>DB: Save updates and outbox event
+        Loan->>MQ: Publish event
+        MQ->>Notification: Deliver reminder or overdue event
     end
 
-    rect rgb(248, 245, 255)
-        Note over Client,DB: Product creation
-        Gateway->>Product: POST /api/v1/products
-        Product->>DB: Check product code
-        DB-->>Product: Code is available
-        Product->>DB: Insert product and fee rules
-        DB-->>Product: Product saved
-        Product-->>Gateway: 201 LoanProductResponse
-        Gateway-->>Client: 201 LoanProductResponse
-    end
-
-    rect rgb(242, 250, 245)
-        Note over Client,MQ: Loan origination
-        Client->>Gateway: POST /api/v1/loans with Idempotency-Key
-        Gateway->>Loan: Forward originate loan request
-
-        alt Idempotency key already exists
-            Loan->>DB: Find loan by idempotency key
-            DB-->>Loan: Existing loan
-            Loan-->>Gateway: 201 Existing LoanResponse
-            Gateway-->>Client: 201 Existing LoanResponse
-        else New idempotency key
-            Loan->>DB: Load customer and limit
-            DB-->>Loan: Customer and available limit
-            Loan->>DB: Load active product and fees
-            DB-->>Loan: Product and fee rules
-            Loan->>Loan: Validate amount and available limit
-            alt Validation fails
-                Loan-->>Gateway: 422 ProblemDetail
-                Gateway-->>Client: 422 ProblemDetail
-            else Validation succeeds
-                Loan->>DB: Atomically reserve principal amount
-                DB-->>Loan: Reservation confirmed
-                Loan->>Loan: Calculate origination fees
-                Loan->>Loan: Build lump-sum or installment schedule
-                Loan->>DB: Insert loan and installments
-                Loan->>DB: Insert origination fee ledger entry
-                Loan->>DB: Insert loan.disbursed outbox event
-                DB-->>Loan: Loan transaction committed
-                Loan-->>Gateway: 201 LoanResponse
-                Gateway-->>Client: 201 LoanResponse
-            end
-        end
-
-        Loan->>MQ: Relay loan.disbursed outbox event
-        MQ->>Notification: Deliver loan.disbursed event
-        Notification->>DB: Find customer and matching template
-        DB-->>Notification: Customer and template
-        Notification->>DB: Record sent notification with event idempotency
-        DB-->>Notification: Notification recorded
-    end
-
-    rect rgb(255, 248, 238)
-        Note over Client,MQ: Repayment
-        Client->>Gateway: POST /api/v1/loans/{loanId}/repayments
-        Gateway->>Loan: Forward repayment request
-        Loan->>DB: Load loan and installments
-        DB-->>Loan: Loan and schedule
-        Loan->>Loan: Validate status, currency, and overpayment
-        Loan->>Loan: Allocate payment to fees, then principal
-        Loan->>DB: Update installments and loan
-        Loan->>DB: Insert repayment record
-        Loan->>DB: Release principal from utilized limit
-        Loan->>DB: Insert loan.repaid outbox event
-        DB-->>Loan: Repayment transaction committed
-        Loan-->>Gateway: 200 Updated LoanResponse
-        Gateway-->>Client: 200 Updated LoanResponse
-
-        Loan->>MQ: Relay loan.repaid outbox event
-        MQ->>Notification: Deliver loan.repaid event
-        Notification->>DB: Render repayment acknowledgement
-        DB-->>Notification: Notification recorded
-    end
-
-    rect rgb(255, 243, 243)
-        Note over Loan,Notification: Scheduled loan maintenance
-        loop Every 15 minutes
-            Loan->>DB: Find overdue installments
-            DB-->>Loan: Past-due installments
-            Loan->>Loan: Mark installments overdue
-            Loan->>Loan: Apply configured late fees
-            Loan->>DB: Save overdue state and fee ledger entries
-            Loan->>DB: Insert loan.installment.overdue outbox event
-            DB-->>Loan: Maintenance transaction committed
-            Loan->>MQ: Relay overdue event
-            MQ->>Notification: Deliver overdue event
-            Notification->>DB: Record overdue notification
-        end
-
-        loop Once per day
-            Loan->>DB: Find active installments
-            DB-->>Loan: Active installments
-            Loan->>Loan: Apply configured daily fees once per day
-            Loan->>DB: Update installment and loan balances
-            Loan->>DB: Insert fee ledger entry
-        end
-
-        loop Every day
-            Loan->>DB: Find installments due in three days
-            DB-->>Loan: Upcoming installments
-            Loan->>DB: Insert loan.due.reminder outbox event
-            Loan->>MQ: Relay due reminder event
-            MQ->>Notification: Deliver due reminder event
-            Notification->>DB: Record due reminder
-        end
-    end
-
-    rect rgb(250, 250, 250)
-        Note over Loan,DB: Cancellation and write-off
-        Client->>Gateway: POST cancel or write-off
-        Gateway->>Loan: Forward lifecycle command
-        alt Cancel
-            Loan->>DB: Validate loan is open
-            Loan->>DB: Change status to CANCELLED and release limit
-        else Write-off
-            Loan->>DB: Validate overdue status and write-off date
-            Loan->>DB: Change status to WRITTEN_OFF and release limit
-        end
-        DB-->>Loan: Lifecycle change committed
-        Loan-->>Gateway: Updated LoanResponse
-        Gateway-->>Client: Updated LoanResponse
-    end
-
-    rect rgb(247, 247, 247)
-        Note over Loan,MQ: Reliable event delivery
-        Loan->>DB: Store event in outbox transaction
-        Loan->>DB: Claim pending outbox batch
-        loop Until published or retry limit
-            Loan->>MQ: Publish event with routing key
-            alt Publish succeeds
-                MQ-->>Loan: Broker acknowledgement
-                Loan->>DB: Mark event PROCESSED
-            else Publish or consumer fails
-                Loan->>DB: Increment retry count
-                MQ->>MQ: Use dead-letter exchange for rejected messages
-            end
+    loop Outbox delivery
+        Loan->>DB: Claim pending events
+        Loan->>MQ: Publish event
+        alt Published
+            Loan->>DB: Mark event processed
+        else Failed
+            Loan->>DB: Increase retry count
+            MQ->>MQ: Send rejected message to dead-letter queue
         end
     end
 ```
 
-## Project structure
+## Module responsibilities
 
-```text
-api-gateway
-common-lib
-customer-service
-data-lib
-db-migrator
-loan-service
-notification-service
-product-service
-```
+| Module | Business responsibility |
+|---|---|
+| `api-gateway` | Public HTTP entry point, routing, rate limiting, fallback, correlation IDs, and security headers |
+| `customer-service` | Customer profiles, segments, communication preferences, and credit limits |
+| `product-service` | Loan products, tenure, structures, fee rules, and active status |
+| `loan-service` | Loan origination, installments, repayments, overdue work, cancellation, write-off, fees, and outbox delivery |
+| `notification-service` | Notification template selection, variable rendering, delivery simulation, and notification logs |
+| `data-lib` | Shared JPA entities, repositories, migration entities, audit models, and domain enums |
+| `common-lib` | Shared exceptions, event envelopes, routing constants, audit support, outbox support, tracing, and AOP logging |
+| `db-migrator` | Flyway startup and database migration validation |
 
-- `api-gateway` owns routing, rate limiting, circuit breaker fallback, and external HTTP entry.
-- `customer-service` owns customer profiles and credit limit commands.
-- `product-service` owns loan product and fee configuration.
-- `loan-service` owns loan state, installments, repayments, and scheduled maintenance.
-- `notification-service` owns template lookup, rendering, and notification logs.
-- `data-lib` owns JPA entities and shared repositories.
-- `common-lib` owns shared exceptions, event envelopes, routing constants, outbox support, and web tracing.
-- `db-migrator` owns Flyway startup and migration validation.
+## Architecture and implementation patterns
 
-## Implementation patterns
+The project follows a few simple patterns.
 
-- Stateless REST controllers expose service operations.
-- `@Transactional` services keep loan, repayment, limit, and outbox writes in the same database transaction.
-- Shared repositories in `data-lib` keep database access consistent across services.
-- Transactional outbox events prevent a database change from being lost when RabbitMQ is unavailable.
+- The API Gateway is the only external route to the services.
+- Controllers expose REST operations and keep HTTP concerns separate from business logic.
+- Command services perform customer, product, and loan changes.
+- Query services return read models and avoid write operations.
+- `@Transactional` methods keep financial updates and their outbox records together.
+- Credit limits use conditional database updates to avoid lost updates.
 - Idempotency keys prevent duplicate loan creation.
-- Outbox event ids and notification log ids prevent duplicate notification delivery.
-- Atomic SQL updates reserve and release credit limits without separate read-modify-write logic.
-- Scheduled jobs perform overdue checks, daily fees, due reminders, and outbox delivery.
-- Domain events connect services without making them wait for a synchronous call.
-- Problem Details responses provide a consistent format for business and validation errors.
-- Structured API routes keep service ownership clear behind the gateway.
+- Repayment references and outbox event ids provide duplicate protection.
+- The transactional outbox prevents a database change from losing its integration event.
+- RabbitMQ decouples loan changes from notification processing.
+- AOP moves audit and operation logging away from business methods.
+- Flyway gives the database a repeatable creation and migration history.
+- RFC 9457 Problem Details provide consistent API errors.
 
 ## Infrastructure
 
 | Component | Purpose |
 |---|---|
-| PostgreSQL | Stores customers, products, loans, repayments, notifications, and outbox events |
-| RabbitMQ | Routes loan lifecycle events to customer and notification queues |
-| Redis | Supports API gateway rate limiting and product caching |
-| Zipkin | Collects distributed tracing data |
-| Flyway | Applies database migrations and seed data |
-| Docker Compose | Starts local infrastructure services |
+| PostgreSQL | Stores customers, products, loans, repayments, fees, notifications, outbox events, and audit logs |
+| RabbitMQ | Delivers loan lifecycle events |
+| Redis | Supports gateway rate limiting and product caching |
+| Zipkin | Receives distributed tracing data |
+| Flyway | Applies migrations and seed data |
+| Docker Compose | Starts local infrastructure |
 
-## Cross-cutting operations
+This setup is cloud agnostic. It uses standard PostgreSQL, RabbitMQ, Redis, Zipkin, and container dependencies. Service URLs and database settings come from environment variables.
 
-### Structured logging
-
-Application logs are written as JSON with:
-
-- Timestamp
-- Service and logger name
-- Log level
-- Trace ID
-- Correlation ID
-- Operation context
-
-Never add passwords, authentication tokens, full phone numbers, email addresses, payment references, or rendered notification content to logs.
-
-Every API request can supply `X-Correlation-Id`. The API Gateway creates one when it is missing and returns it in the response. Downstream services also return `X-Trace-Id` where tracing is active.
-
-### Audit trail
-
-The `audit_logs` table records:
-
-- Operation
-- Entity type and entity ID
-- Optional old and new values
-- Correlation ID
-- Timestamp
-
-Audit records are written for customer creation and limit changes, loan origination and repayment, cancellation, and write-off. They should not contain secrets or unmasked personal information.
-
-Auditing and service operation logging are implemented with Spring AOP. Business methods declare an `AuditOperation`, while an aspect writes the audit record after successful completion. A separate service aspect records operation name, outcome, and duration without request arguments or response bodies. HTTP correlation and trace IDs are handled at the web boundary.
-
-### API contract
-
-The API Gateway exposes Swagger UI and OpenAPI documentation at:
-
-- Swagger UI: `http://localhost:8080/swagger-ui.html`
-- OpenAPI JSON: `http://localhost:8080/v3/api-docs`
-
-The API contract should remain in sync with controller validation rules and RFC 9457 error responses.
-
-### Health and metrics
-
-All services expose:
-
-- `/actuator/health`
-- `/actuator/health/liveness`
-- `/actuator/health/readiness`
-- `/actuator/metrics`
-
-The same health endpoints work locally, in containers, and on Kubernetes or traditional hosts.
-
-### Reconciliation
-
-The loan service runs a reconciliation check every day at 01:30. It reports:
-
-- Pending transactional outbox events
-- Open or overdue loans whose outstanding balance differs from their installment balances
-
-Reconciliation findings are logged as warnings and should be monitored by an operations alert or log collector.
-
-### Configuration
-
-Use environment variables instead of provider-specific SDKs or configuration:
+Configuration examples:
 
 | Variable | Purpose |
 |---|---|
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | PostgreSQL connection |
 | `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASS` | RabbitMQ connection |
 | `REDIS_HOST`, `REDIS_PORT` | Redis connection |
-| `ZIPKIN_URL` | Optional tracing collector |
+| `ZIPKIN_URL` | Tracing collector |
 | `CUSTOMER_SERVICE_URL`, `PRODUCT_SERVICE_URL`, `LOAN_SERVICE_URL`, `NOTIFICATION_SERVICE_URL` | Gateway downstream URLs |
 
-This setup runs on Docker Compose, another container platform, or an on-premise host as long as these standard dependencies are available.
+## Cross-cutting concerns
+
+### Correlation and tracing
+
+Requests can include `X-Correlation-Id`. The gateway creates one when it is missing and returns it in the response. The trace filter returns `X-Trace-Id` when tracing is active.
+
+### Structured logging
+
+Logs use JSON with timestamp, level, service, logger, correlation ID, trace ID, operation outcome, and duration.
+
+Do not log passwords, authentication tokens, full phone numbers, email addresses, payment references, or rendered notification content.
+
+### Audit trail
+
+The `audit_logs` table records operation, entity, old and new values, correlation ID, and time.
+
+Audits cover customer changes, limit adjustments, product changes, loan origination, repayment, cancellation, and write-off.
+
+### Health and metrics
+
+Each service exposes:
+
+- `/actuator/health`
+- `/actuator/health/liveness`
+- `/actuator/health/readiness`
+- `/actuator/metrics`
+
+The gateway also exposes Swagger UI and OpenAPI:
+
+- `http://localhost:8080/swagger-ui.html`
+- `http://localhost:8080/v3/api-docs`
+
+### Reconciliation
+
+The loan service runs a reconciliation job every day at 01:30. It checks for pending outbox events and loan balance mismatches.
+
+The check warns in logs. Future environments can route these logs to a monitoring or alert system.
 
 ### Backup and restore
 
-PostgreSQL data is stored in the `lending_pgdata` Docker volume.
+PostgreSQL stores local data in the `lending_pgdata` Docker volume.
 
-Create a logical backup:
+Create a backup:
 
 ```bash
 docker exec lending-postgres pg_dump -U lending_user -d lending_db -Fc > lending-db.dump
 ```
 
-Restore it to an empty database:
+Restore to an empty database:
 
 ```bash
 docker exec -i lending-postgres pg_restore -U lending_user -d lending_db --clean --if-exists < lending-db.dump
-```
-
-In production, schedule backups, encrypt backup files, test restores regularly, and store copies outside the database host.
-
-## Quality gates
-
-Quality gates should catch problems as early as possible. Fast checks run during development. Acceptance checks run after all services are ready.
-
-### Shift-left checks
-
-These checks give quick feedback while changing a module.
-
-| Gate | Why it is needed | Location | Command |
-|---|---|---|---|
-| Unit tests | Check individual calculations and event behavior without external infrastructure | `common-lib/src/test`, `loan-service/src/test` | `make test-unit` |
-| Integration tests | Verify Spring configuration and PostgreSQL-backed behavior with real dependencies | `customer-service/src/test`, `product-service/src/test`, `loan-service/src/test`, `notification-service/src/test`, `db-migrator/src/test` | `make test-integration` |
-| API gateway tests | Verify fallback responses and route configuration | `api-gateway/src/test` | `mvn test -pl api-gateway -Dtest=FallbackControllerTest,RouteConfigurationTest` |
-| Compilation | Catch source and dependency errors across every module | All Maven modules | `make build` |
-
-Run unit tests while developing:
-
-```bash
-make test-unit
-```
-
-Run integration tests while developing:
-
-```bash
-make infra-up
-make test-integration
-```
-
-Integration tests use Testcontainers to start isolated PostgreSQL containers, so Docker must be running. They do not depend on the shared local infrastructure started by `make infra-up`, but starting the infrastructure is harmless.
-
-Run every module test locally:
-
-```bash
-mvn test
-```
-
-### Acceptance gate
-
-The end-to-end suite validates the complete business flow through the API Gateway.
-
-It covers customer creation, product creation, loan origination, repayment, credit limit updates, and notifications. This suite should run after all five application services and the infrastructure are available.
-
-Start infrastructure and services:
-
-```bash
-make infra-up
-make run-all
-```
-
-Run the acceptance suite:
-
-```bash
-make test-e2e
-```
-
-Stop the services and infrastructure:
-
-```bash
-make stop-all
-make infra-down
-```
-
-Run the acceptance suite only after the shift-left checks pass. In a CI pipeline, the recommended order is:
-
-1. Compile and build.
-2. Run unit tests.
-3. Run integration tests.
-4. Start infrastructure and services.
-5. Run API gateway and end-to-end acceptance tests.
-
-## Run locally
-
-Requirements:
-
-- Java 21
-- Maven
-- Docker and Docker Compose
-
-Start the infrastructure:
-
-```bash
-docker compose up -d
-```
-
-Build the application:
-
-```bash
-mvn clean install
-```
-
-Run the services:
-
-```bash
-make run-all
-```
-
-Stop the services:
-
-```bash
-make stop-all
 ```
 
 ## API
@@ -453,10 +219,79 @@ Important loan operations:
 - Cancel a loan: `POST /api/v1/loans/{loanId}/cancel`
 - Write off a loan: `POST /api/v1/loans/{loanId}/write-off`
 
-## E2E tests
+## Quality gates
 
-Start the infrastructure and all services, then run:
+The test suite is split by speed and purpose.
+
+| Gate | Purpose | Location | Command |
+|---|---|---|---|
+| Unit | Check calculations and event behavior | `common-lib/src/test`, `loan-service/src/test` | `make test-unit` |
+| Integration | Check PostgreSQL-backed Spring behavior | Service and migrator test folders | `make test-integration` |
+| Gateway | Check fallback and route configuration | `api-gateway/src/test` | `mvn test -pl api-gateway -Dtest=FallbackControllerTest,RouteConfigurationTest` |
+| Build | Compile every module | Repository root | `make build` |
+| Acceptance | Exercise the complete API flow | `api-gateway/src/test/java/com/lending/gateway/e2e` | `make test-e2e` |
+
+Run unit tests:
+
+```bash
+make test-unit
+```
+
+Run integration tests:
+
+```bash
+make infra-up
+make test-integration
+```
+
+Integration tests use isolated PostgreSQL Testcontainers. Docker must be running.
+
+Run all Maven tests:
+
+```bash
+mvn test
+```
+
+## Run locally
+
+Requirements:
+
+- Java 21
+- Maven
+- Docker and Docker Compose
+
+Start infrastructure:
+
+```bash
+make infra-up
+```
+
+Build the project:
+
+```bash
+make build
+```
+
+Run all services:
+
+```bash
+make run-all
+```
+
+Run the acceptance suite after infrastructure and services are ready:
 
 ```bash
 make test-e2e
+```
+
+Stop services:
+
+```bash
+make stop-all
+```
+
+Stop infrastructure:
+
+```bash
+make infra-down
 ```
