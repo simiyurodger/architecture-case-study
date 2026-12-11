@@ -54,6 +54,16 @@ jobs:
           cache: maven
       - name: Build
         run: mvn clean install -DskipTests
+      - name: Package Maven artifacts
+        run: |
+          mkdir -p /tmp/maven-packages
+          tar -czf /tmp/maven-packages/maven-packages.tgz -C ~/.m2/repository com/lending
+      - name: Upload Maven packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: maven-packages
+          path: /tmp/maven-packages/maven-packages.tgz
+          retention-days: 1
 
   unit:
     needs: build
@@ -65,6 +75,15 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+      - name: Download Maven packages
+        uses: actions/download-artifact@v4
+        with:
+          name: maven-packages
+          path: /tmp/maven-packages
+      - name: Restore Maven packages
+        run: |
+          mkdir -p ~/.m2/repository
+          tar -xzf /tmp/maven-packages/maven-packages.tgz -C ~/.m2/repository
       - name: Common library unit tests
         run: mvn test -pl common-lib -Dtest=DomainEventEnvelopeTest
       - name: Loan unit tests
@@ -80,6 +99,15 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+      - name: Download Maven packages
+        uses: actions/download-artifact@v4
+        with:
+          name: maven-packages
+          path: /tmp/maven-packages
+      - name: Restore Maven packages
+        run: |
+          mkdir -p ~/.m2/repository
+          tar -xzf /tmp/maven-packages/maven-packages.tgz -C ~/.m2/repository
       - name: Migration tests
         run: mvn test -pl db-migrator -Dtest=SchemaValidationTest
       - name: Customer integration tests
@@ -107,8 +135,15 @@ jobs:
           cache: maven
       - name: Start infrastructure
         run: make infra-up
-      - name: Build application
-        run: mvn clean install -DskipTests
+      - name: Download Maven packages
+        uses: actions/download-artifact@v4
+        with:
+          name: maven-packages
+          path: /tmp/maven-packages
+      - name: Restore Maven packages
+        run: |
+          mkdir -p ~/.m2/repository
+          tar -xzf /tmp/maven-packages/maven-packages.tgz -C ~/.m2/repository
       - name: Apply migrations
         run: make migrate
       - name: Start services
