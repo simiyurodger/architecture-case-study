@@ -108,6 +108,17 @@ sequenceDiagram
 | `common-lib` | Shared exceptions, event envelopes, routing constants, audit support, outbox support, tracing, and AOP logging |
 | `db-migrator` | Flyway startup and database migration validation |
 
+## Module documentation
+
+- [API Gateway](/workspaces/architecture-case-study/api-gateway/README.md)
+- [Customer Service](/workspaces/architecture-case-study/customer-service/README.md)
+- [Product Service](/workspaces/architecture-case-study/product-service/README.md)
+- [Loan Service](/workspaces/architecture-case-study/loan-service/README.md)
+- [Notification Service](/workspaces/architecture-case-study/notification-service/README.md)
+- [Data Library](/workspaces/architecture-case-study/data-lib/README.md)
+- [Common Library](/workspaces/architecture-case-study/common-lib/README.md)
+- [Database Migrator](/workspaces/architecture-case-study/db-migrator/README.md)
+
 ## Architecture and implementation patterns
 
 The project follows a few simple patterns.
