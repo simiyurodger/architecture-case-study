@@ -2,6 +2,7 @@ package com.lending.notification;
 
 import com.lending.notification.service.NotificationDispatchService;
 import com.lending.data.repository.query.NotificationQueryRepository;
+import com.lending.data.entity.NotificationLogEntity;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -62,5 +63,33 @@ class NotificationServiceIntegrationTest {
         );
 
         assertThat(notificationQueryRepository.existsByOutboxEventId(eventId)).isTrue();
+    }
+
+    @Test
+    void usesNormalizedLoanDisbursedTemplate() {
+        UUID eventId = UUID.randomUUID();
+        UUID customerId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+
+        notificationDispatchService.dispatch(
+                eventId,
+                "loan.disbursed",
+                customerId,
+                null,
+                Map.of(
+                        "customerName", "Wanjiku",
+                        "loanReference", "LN-DISBURSED",
+                        "amount", "10000.0000",
+                        "dueDate", "2026-01-31"
+                )
+        );
+
+        NotificationLogEntity log = notificationQueryRepository.findLogsByCustomerId(customerId)
+                .stream()
+                .filter(entry -> eventId.equals(entry.getOutboxEventId()))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(log.getRenderedContent()).contains("LN-DISBURSED");
+        assertThat(log.getRenderedContent()).doesNotContain("update for event");
     }
 }

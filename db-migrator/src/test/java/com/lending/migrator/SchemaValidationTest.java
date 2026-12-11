@@ -48,7 +48,7 @@ class SchemaValidationTest {
 
     @Test
     void shouldValidateAllElevenEntitiesAndSeedData() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("4");
         assertThat(flyway.info().pending()).isEmpty();
 
         var customer = customerQueryRepository.findWithLimitById(
@@ -69,5 +69,19 @@ class SchemaValidationTest {
                 "SELECT COUNT(*) FROM notification_templates WHERE event_type = 'loan.due.reminder'",
                 Integer.class);
         assertThat(dueReminderCount).isEqualTo(2);
+
+        Integer normalizedTemplateCount = jdbcTemplate.queryForObject(
+                """
+                        SELECT COUNT(*)
+                        FROM notification_templates
+                        WHERE event_type IN (
+                            'loan.disbursed',
+                            'loan.installment.overdue',
+                            'loan.repaid',
+                            'loan.due.reminder'
+                        )
+                        """,
+                Integer.class);
+        assertThat(normalizedTemplateCount).isGreaterThanOrEqualTo(7);
     }
 }

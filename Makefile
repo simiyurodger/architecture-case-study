@@ -47,6 +47,7 @@ test-integration:
 	mvn test -pl customer-service -Dtest=CustomerServiceIntegrationTest && \
 	mvn test -pl product-service -Dtest=ProductServiceIntegrationTest && \
 	mvn test -pl notification-service -Dtest=NotificationServiceIntegrationTest && \
+	mvn test -pl loan-service -Dtest=LoanServiceIntegrationTest && \
 	mvn test -pl api-gateway -Dtest=FallbackControllerTest,RouteConfigurationTest
 
 test-e2e:

@@ -254,7 +254,7 @@ These checks give quick feedback while changing a module.
 | Gate | Why it is needed | Location | Command |
 |---|---|---|---|
 | Unit tests | Check individual calculations and event behavior without external infrastructure | `common-lib/src/test`, `loan-service/src/test` | `make test-unit` |
-| Integration tests | Verify Spring configuration and PostgreSQL-backed behavior with real dependencies | `customer-service/src/test`, `product-service/src/test`, `notification-service/src/test`, `db-migrator/src/test` | `make test-integration` |
+| Integration tests | Verify Spring configuration and PostgreSQL-backed behavior with real dependencies | `customer-service/src/test`, `product-service/src/test`, `loan-service/src/test`, `notification-service/src/test`, `db-migrator/src/test` | `make test-integration` |
 | API gateway tests | Verify fallback responses and route configuration | `api-gateway/src/test` | `mvn test -pl api-gateway -Dtest=FallbackControllerTest,RouteConfigurationTest` |
 | Compilation | Catch source and dependency errors across every module | All Maven modules | `make build` |
 
