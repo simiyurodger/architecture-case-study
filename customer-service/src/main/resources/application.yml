@@ -28,6 +28,11 @@ spring:
           multiplier: 2.0
 
 management:
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
   endpoints:
     web:
       exposure:

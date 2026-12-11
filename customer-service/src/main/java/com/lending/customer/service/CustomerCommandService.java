@@ -2,6 +2,7 @@ package com.lending.customer.service;
 
 import com.lending.common.exception.BusinessException;
 import com.lending.common.exception.ResourceNotFoundException;
+import com.lending.common.audit.AuditOperation;
 import com.lending.customer.dto.AdjustLimitRequest;
 import com.lending.customer.dto.CreateCustomerRequest;
 import com.lending.customer.dto.CustomerProfileResponse;
@@ -27,8 +28,8 @@ public class CustomerCommandService {
 
     private final CustomerCommandRepository customerCommandRepository;
     private final CustomerQueryRepository customerQueryRepository;
-
     @Transactional
+    @AuditOperation(operation = "CREATE_CUSTOMER", entityType = "CUSTOMER")
     public CustomerProfileResponse createCustomer(CreateCustomerRequest req) {
         if (customerQueryRepository.existsByEmailOrPhoneNumber(req.email(), req.phoneNumber())) {
             throw BusinessException.conflict(
@@ -61,6 +62,7 @@ public class CustomerCommandService {
     }
 
     @Transactional
+    @AuditOperation(operation = "UPDATE_CUSTOMER", entityType = "CUSTOMER")
     public CustomerProfileResponse updateProfile(UUID customerId, UpdateCustomerRequest req) {
         CustomerEntity customer = customerQueryRepository.findWithLimitById(customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer", customerId));
@@ -84,6 +86,7 @@ public class CustomerCommandService {
     }
 
     @Transactional
+    @AuditOperation(operation = "ADJUST_LOAN_LIMIT", entityType = "CUSTOMER")
     public CustomerProfileResponse adjustMaxLimit(UUID customerId, AdjustLimitRequest req) {
         CustomerEntity customer = customerQueryRepository.findWithLimitById(customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer", customerId));

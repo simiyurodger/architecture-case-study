@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lending.common.exception.BusinessException;
 import com.lending.common.exception.ResourceNotFoundException;
+import com.lending.common.audit.AuditOperation;
 import com.lending.common.messaging.DomainEventEnvelope;
 import com.lending.common.messaging.EventPayloads.LoanDisbursedEvent;
 import com.lending.common.messaging.EventPayloads.LoanRepaidEvent;
@@ -66,8 +67,8 @@ public class LoanCommandService {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final Tracer tracer;
-
-        @Transactional
+    @Transactional
+    @AuditOperation(operation = "ORIGINATE_LOAN", entityType = "LOAN")
     public LoanResponse originateLoan(OriginateLoanRequest req, String idempotencyKey) {
         boolean hasIdempotencyKey = idempotencyKey != null && !idempotencyKey.isBlank();
 
@@ -130,7 +131,6 @@ public class LoanCommandService {
         loan.setInstallments(schedule);
 
         LoanEntity savedLoan = loanCommandRepository.save(loan);
-
         if (originationFees.compareTo(BigDecimal.ZERO) > 0) {
             FeeLedgerEntity feeEntry = FeeLedgerEntity.builder()
                     .loanId(savedLoan.getId())
@@ -163,6 +163,7 @@ public class LoanCommandService {
     }
 
     @Transactional
+    @AuditOperation(operation = "RECORD_REPAYMENT", entityType = "LOAN")
     public LoanResponse recordRepayment(UUID loanId, RecordRepaymentRequest req) {
         LoanEntity loan = loanQueryRepository.findWithInstallmentsById(loanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Loan", loanId));
@@ -275,6 +276,7 @@ public class LoanCommandService {
     }
 
     @Transactional
+    @AuditOperation(operation = "CANCEL_LOAN", entityType = "LOAN")
     public LoanResponse cancelLoan(UUID loanId) {
         LoanEntity loan = loanQueryRepository.findWithInstallmentsById(loanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Loan", loanId));
@@ -297,6 +299,7 @@ public class LoanCommandService {
     }
 
     @Transactional
+    @AuditOperation(operation = "WRITE_OFF_LOAN", entityType = "LOAN")
     public LoanResponse writeOffLoan(UUID loanId) {
         LoanEntity loan = loanQueryRepository.findWithInstallmentsById(loanId)
                 .orElseThrow(() -> new ResourceNotFoundException("Loan", loanId));

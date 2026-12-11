@@ -27,6 +27,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -46,6 +47,7 @@ public class OverdueInstallmentScheduler {
     private final ProductQueryRepository productQueryRepository;
     private final FeeLedgerCommandRepository feeLedgerRepository;
     private final CustomerCommandRepository customerCommandRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     @Scheduled(cron = "${overdue.sweep-cron:0 */15 * * * *}")
     @Transactional
@@ -134,6 +136,34 @@ public class OverdueInstallmentScheduler {
                     inst.getDueDate()
             );
             enqueueEvent(RabbitTopologyConstants.RK_LOAN_DUE_REMINDER, loan, payload);
+        }
+    }
+
+    @Scheduled(cron = "${reconciliation.cron:0 30 1 * * *}")
+    public void reconcileFinancialRecords() {
+        Integer pendingOutboxCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM outbox_events WHERE status = 'PENDING'",
+                Integer.class
+        );
+        if (pendingOutboxCount != null && pendingOutboxCount > 0) {
+            log.warn("Reconciliation found pending outbox events count={}", pendingOutboxCount);
+        }
+
+        Integer balanceMismatchCount = jdbcTemplate.queryForObject(
+                """
+                        SELECT COUNT(*)
+                        FROM loans l
+                        WHERE l.status IN ('OPEN', 'OVERDUE')
+                          AND ABS(l.outstanding_balance - (
+                              SELECT COALESCE(SUM(i.principal_due + i.fee_due - i.paid_amount), 0)
+                              FROM installments i
+                              WHERE i.loan_id = l.id
+                          )) >= 0.0001
+                        """,
+                Integer.class
+        );
+        if (balanceMismatchCount != null && balanceMismatchCount > 0) {
+            log.warn("Reconciliation found loan balance mismatches count={}", balanceMismatchCount);
         }
     }
 

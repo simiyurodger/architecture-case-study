@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: api-gateway
+  codec:
+    max-in-memory-size: 1MB
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -49,6 +51,11 @@ resilience4j:
         timeoutDuration: 5s
 
 management:
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
   endpoints:
     web:
       exposure:

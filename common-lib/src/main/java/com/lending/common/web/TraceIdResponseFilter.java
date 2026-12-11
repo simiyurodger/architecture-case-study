@@ -9,8 +9,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.slf4j.MDC;
 
 import java.io.IOException;
+import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
@@ -25,9 +27,24 @@ public class TraceIdResponseFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-        if (tracer != null && tracer.currentSpan() != null) {
-            response.setHeader("X-Trace-Id", tracer.currentSpan().context().traceId());
+        String traceId = tracer != null && tracer.currentSpan() != null
+                ? tracer.currentSpan().context().traceId()
+                : null;
+        String correlationId = request.getHeader("X-Correlation-Id");
+        if (correlationId == null || correlationId.isBlank()) {
+            correlationId = UUID.randomUUID().toString();
         }
-        filterChain.doFilter(request, response);
+
+        if (traceId != null) {
+            response.setHeader("X-Trace-Id", traceId);
+            MDC.put("traceId", traceId);
+        }
+        response.setHeader("X-Correlation-Id", correlationId);
+        MDC.put("correlationId", correlationId);
+        try {
+            filterChain.doFilter(request, response);
+        } finally {
+            MDC.clear();
+        }
     }
 }

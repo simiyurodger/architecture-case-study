@@ -31,7 +31,7 @@ public class GlobalProblemDetailHandler {
         problem.setType(URI.create("https://lending.internal" + ex.getErrorCode().toLowerCase()));
         problem.setTitle(ex.getErrorCode());
         problem.setInstance(URI.create(request.getRequestURI()));
-        enrichMetadata(problem);
+        enrichMetadata(problem, request);
         return problem;
     }
 
@@ -49,7 +49,7 @@ public class GlobalProblemDetailHandler {
         problem.setTitle("VALIDATION_FAILED");
         problem.setInstance(URI.create(request.getRequestURI()));
         problem.setProperty("fieldErrors", fieldErrors);
-        enrichMetadata(problem);
+        enrichMetadata(problem, request);
         return problem;
     }
 
@@ -63,12 +63,16 @@ public class GlobalProblemDetailHandler {
         problem.setType(URI.create("https://lending.internal"));
         problem.setTitle("INTERNAL_SERVER_ERROR");
         problem.setInstance(URI.create(request.getRequestURI()));
-        enrichMetadata(problem);
+        enrichMetadata(problem, request);
         return problem;
     }
 
-    private void enrichMetadata(ProblemDetail problem) {
+    private void enrichMetadata(ProblemDetail problem, HttpServletRequest request) {
         problem.setProperty("timestamp", Instant.now().toString());
+        String correlationId = request.getHeader("X-Correlation-Id");
+        if (correlationId != null && !correlationId.isBlank()) {
+            problem.setProperty("correlationId", correlationId);
+        }
         if (tracer != null && tracer.currentSpan() != null) {
             problem.setProperty("traceId", tracer.currentSpan().context().traceId());
         }

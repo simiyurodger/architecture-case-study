@@ -12,6 +12,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -32,6 +33,9 @@ class CustomerServiceIntegrationTest {
 
     @Autowired
     private CustomerCommandService customerCommandService;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void createsCustomerAndAdjustsLimit() {
@@ -58,5 +62,10 @@ class CustomerServiceIntegrationTest {
                 .isEqualByComparingTo(new BigDecimal("125000.0000"));
         assertThat(adjusted.loanLimit().utilizedLimit())
                 .isEqualByComparingTo(BigDecimal.ZERO);
+        Integer auditCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM audit_logs WHERE entity_type = 'CUSTOMER'",
+                Integer.class
+        );
+        assertThat(auditCount).isGreaterThanOrEqualTo(2);
     }
 }

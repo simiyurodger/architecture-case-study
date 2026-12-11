@@ -243,6 +243,98 @@ product-service
 | Flyway | Applies database migrations and seed data |
 | Docker Compose | Starts local infrastructure services |
 
+## Cross-cutting operations
+
+### Structured logging
+
+Application logs are written as JSON with:
+
+- Timestamp
+- Service and logger name
+- Log level
+- Trace ID
+- Correlation ID
+- Operation context
+
+Never add passwords, authentication tokens, full phone numbers, email addresses, payment references, or rendered notification content to logs.
+
+Every API request can supply `X-Correlation-Id`. The API Gateway creates one when it is missing and returns it in the response. Downstream services also return `X-Trace-Id` where tracing is active.
+
+### Audit trail
+
+The `audit_logs` table records:
+
+- Operation
+- Entity type and entity ID
+- Optional old and new values
+- Correlation ID
+- Timestamp
+
+Audit records are written for customer creation and limit changes, loan origination and repayment, cancellation, and write-off. They should not contain secrets or unmasked personal information.
+
+Auditing and service operation logging are implemented with Spring AOP. Business methods declare an `AuditOperation`, while an aspect writes the audit record after successful completion. A separate service aspect records operation name, outcome, and duration without request arguments or response bodies. HTTP correlation and trace IDs are handled at the web boundary.
+
+### API contract
+
+The API Gateway exposes Swagger UI and OpenAPI documentation at:
+
+- Swagger UI: `http://localhost:8080/swagger-ui.html`
+- OpenAPI JSON: `http://localhost:8080/v3/api-docs`
+
+The API contract should remain in sync with controller validation rules and RFC 9457 error responses.
+
+### Health and metrics
+
+All services expose:
+
+- `/actuator/health`
+- `/actuator/health/liveness`
+- `/actuator/health/readiness`
+- `/actuator/metrics`
+
+The same health endpoints work locally, in containers, and on Kubernetes or traditional hosts.
+
+### Reconciliation
+
+The loan service runs a reconciliation check every day at 01:30. It reports:
+
+- Pending transactional outbox events
+- Open or overdue loans whose outstanding balance differs from their installment balances
+
+Reconciliation findings are logged as warnings and should be monitored by an operations alert or log collector.
+
+### Configuration
+
+Use environment variables instead of provider-specific SDKs or configuration:
+
+| Variable | Purpose |
+|---|---|
+| `DB_URL`, `DB_USER`, `DB_PASSWORD` | PostgreSQL connection |
+| `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASS` | RabbitMQ connection |
+| `REDIS_HOST`, `REDIS_PORT` | Redis connection |
+| `ZIPKIN_URL` | Optional tracing collector |
+| `CUSTOMER_SERVICE_URL`, `PRODUCT_SERVICE_URL`, `LOAN_SERVICE_URL`, `NOTIFICATION_SERVICE_URL` | Gateway downstream URLs |
+
+This setup runs on Docker Compose, another container platform, or an on-premise host as long as these standard dependencies are available.
+
+### Backup and restore
+
+PostgreSQL data is stored in the `lending_pgdata` Docker volume.
+
+Create a logical backup:
+
+```bash
+docker exec lending-postgres pg_dump -U lending_user -d lending_db -Fc > lending-db.dump
+```
+
+Restore it to an empty database:
+
+```bash
+docker exec -i lending-postgres pg_restore -U lending_user -d lending_db --clean --if-exists < lending-db.dump
+```
+
+In production, schedule backups, encrypt backup files, test restores regularly, and store copies outside the database host.
+
 ## Quality gates
 
 Quality gates should catch problems as early as possible. Fast checks run during development. Acceptance checks run after all services are ready.

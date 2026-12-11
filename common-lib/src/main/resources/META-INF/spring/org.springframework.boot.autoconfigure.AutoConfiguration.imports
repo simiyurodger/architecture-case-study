@@ -1,2 +1,5 @@
 com.lending.common.exception.GlobalProblemDetailHandler
 com.lending.common.web.TraceIdResponseFilter
+com.lending.common.audit.AuditLogService
+com.lending.common.audit.AuditAspect
+com.lending.common.audit.ServiceOperationLoggingAspect

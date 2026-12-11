@@ -61,8 +61,8 @@ public class NotificationDispatchService {
         String recipient = resolveRecipient(customer, channel);
 
         // Simulated gateway dispatch (SMS / Email / Push provider integration point)
-        log.info("DISPATCH [{}] -> recipient={} | outboxEventId={} | message=\"{}\"",
-                channel, recipient, outboxEventId, renderedBody);
+        log.info("DISPATCH channel={} outboxEventId={} recipientRedacted=true",
+                channel, outboxEventId);
 
         NotificationLogEntity logEntry = NotificationLogEntity.builder()
                 .outboxEventId(outboxEventId)

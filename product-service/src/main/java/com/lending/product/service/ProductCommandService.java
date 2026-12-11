@@ -2,6 +2,7 @@ package com.lending.product.service;
 
 import com.lending.common.exception.BusinessException;
 import com.lending.common.exception.ResourceNotFoundException;
+import com.lending.common.audit.AuditOperation;
 import com.lending.data.entity.ProductEntity;
 import com.lending.data.entity.ProductFeeEntity;
 import com.lending.data.repository.command.ProductCommandRepository;
@@ -30,6 +31,7 @@ public class ProductCommandService {
     private final ProductQueryRepository productQueryRepository;
 
     @Transactional
+    @AuditOperation(operation = "CREATE_PRODUCT", entityType = "PRODUCT")
     @CacheEvict(value = RedisCacheConfig.CACHE_ACTIVE_PRODUCTS, allEntries = true)
     public LoanProductResponse createProduct(CreateProductRequest req) {
         if (req.minAmount().compareTo(req.maxAmount()) > 0) {
@@ -77,6 +79,7 @@ public class ProductCommandService {
     }
 
     @Transactional
+    @AuditOperation(operation = "UPDATE_PRODUCT_STATUS", entityType = "PRODUCT")
     @Caching(evict = {
             @CacheEvict(value = RedisCacheConfig.CACHE_ACTIVE_PRODUCTS, allEntries = true),
             @CacheEvict(value = RedisCacheConfig.CACHE_PRODUCT_BY_ID, key = "#productId")
