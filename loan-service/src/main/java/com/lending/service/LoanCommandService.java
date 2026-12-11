@@ -274,6 +274,78 @@ public class LoanCommandService {
         return LoanResponse.from(savedLoan);
     }
 
+    @Transactional
+    public LoanResponse cancelLoan(UUID loanId) {
+        LoanEntity loan = loanQueryRepository.findWithInstallmentsById(loanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Loan", loanId));
+
+        if (loan.getStatus() != LoanStatus.OPEN) {
+            throw BusinessException.unprocessable(
+                    "LOAN_NOT_CANCELLABLE",
+                    "Cannot cancel loan in status: " + loan.getStatus()
+            );
+        }
+
+        loan.setStatus(LoanStatus.CANCELLED);
+        loan.setUpdatedAt(Instant.now());
+        customerCommandRepository.releaseLimit(
+                loan.getCustomerId(),
+                unpaidPrincipal(loan)
+        );
+
+        return LoanResponse.from(loanCommandRepository.save(loan));
+    }
+
+    @Transactional
+    public LoanResponse writeOffLoan(UUID loanId) {
+        LoanEntity loan = loanQueryRepository.findWithInstallmentsById(loanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Loan", loanId));
+
+        if (loan.getStatus() != LoanStatus.OVERDUE) {
+            throw BusinessException.unprocessable(
+                    "LOAN_NOT_OVERDUE",
+                    "Cannot write off loan in status: " + loan.getStatus()
+            );
+        }
+
+        ProductEntity product = productQueryRepository.findActiveWithFeesById(loan.getProductId())
+                .orElseThrow(() -> new ResourceNotFoundException("Active Product", loan.getProductId()));
+
+        LocalDate oldestDueDate = loan.getInstallments().stream()
+                .map(InstallmentEntity::getDueDate)
+                .filter(dueDate -> dueDate.isBefore(LocalDate.now()))
+                .min(LocalDate::compareTo)
+                .orElse(LocalDate.now());
+
+        if (LocalDate.now().isBefore(oldestDueDate.plusDays(product.getWriteOffDays()))) {
+            throw BusinessException.unprocessable(
+                    "WRITE_OFF_NOT_DUE",
+                    "Loan cannot be written off before " + oldestDueDate.plusDays(product.getWriteOffDays())
+            );
+        }
+
+        loan.setStatus(LoanStatus.WRITTEN_OFF);
+        loan.setUpdatedAt(Instant.now());
+        customerCommandRepository.releaseLimit(
+                loan.getCustomerId(),
+                unpaidPrincipal(loan)
+        );
+
+        return LoanResponse.from(loanCommandRepository.save(loan));
+    }
+
+    private BigDecimal unpaidPrincipal(LoanEntity loan) {
+        return loan.getInstallments().stream()
+                .filter(inst -> inst.getStatus() != InstallmentStatus.PAID)
+                .map(inst -> {
+                    BigDecimal paidPrincipal = inst.getPaidAmount()
+                            .subtract(inst.getFeeDue())
+                            .max(BigDecimal.ZERO);
+                    return inst.getPrincipalDue().subtract(paidPrincipal).max(BigDecimal.ZERO);
+                })
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
     private void validateEligibility(CustomerEntity customer, ProductEntity product, BigDecimal principal) {
         if (product.getMinAmount().compareTo(principal) > 0 || principal.compareTo(product.getMaxAmount()) > 0) {
             throw BusinessException.unprocessable(

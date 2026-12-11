@@ -53,4 +53,14 @@ public class LoanController {
     ) {
         return ResponseEntity.ok(commandService.recordRepayment(loanId, request));
     }
+
+    @PostMapping("/{loanId}/cancel")
+    public ResponseEntity<LoanResponse> cancelLoan(@PathVariable UUID loanId) {
+        return ResponseEntity.ok(commandService.cancelLoan(loanId));
+    }
+
+    @PostMapping("/{loanId}/write-off")
+    public ResponseEntity<LoanResponse> writeOffLoan(@PathVariable UUID loanId) {
+        return ResponseEntity.ok(commandService.writeOffLoan(loanId));
+    }
 }

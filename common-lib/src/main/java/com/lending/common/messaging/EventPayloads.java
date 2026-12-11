@@ -36,4 +36,14 @@ public final class EventPayloads {
             BigDecimal overdueAmount,
             LocalDate dueDate
     ) {}
+
+    public record LoanDueReminderEvent(
+            UUID loanId,
+            UUID installmentId,
+            UUID customerId,
+            String loanReference,
+            int installmentNumber,
+            BigDecimal amountDue,
+            LocalDate dueDate
+    ) {}
 }

@@ -36,6 +36,25 @@ public interface LoanQueryRepository extends ReadOnlyRepository<LoanEntity, UUID
             """)
     List<InstallmentEntity> findPastDueInstallments(@Param("today") LocalDate today);
 
+    @Query("""
+            SELECT i FROM InstallmentEntity i
+            JOIN FETCH i.loan l
+            WHERE i.dueDate = :reminderDate
+              AND i.status IN ('PENDING', 'PARTIAL')
+              AND l.status IN ('OPEN', 'OVERDUE')
+            ORDER BY i.dueDate ASC
+            """)
+    List<InstallmentEntity> findInstallmentsDueOn(@Param("reminderDate") LocalDate reminderDate);
+
+    @Query("""
+            SELECT i FROM InstallmentEntity i
+            JOIN FETCH i.loan l
+            WHERE i.status IN ('PENDING', 'PARTIAL', 'OVERDUE')
+              AND l.status IN ('OPEN', 'OVERDUE')
+            ORDER BY i.dueDate ASC
+            """)
+    List<InstallmentEntity> findActiveInstallments();
+
     @Query(value = """
             SELECT i.due_date
             FROM installments i

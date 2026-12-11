@@ -59,6 +59,11 @@ public class LendingEventsNotificationConsumer {
             putIfPresent(vars, "overdueAmount", payload, "overdueAmount");
             putIfPresent(vars, "dueDate", payload, "dueDate");
             putIfPresent(vars, "installmentNumber", payload, "installmentNumber");
+        } else if (RabbitTopologyConstants.RK_LOAN_DUE_REMINDER.equals(eventType)) {
+            putIfPresent(vars, "amount", payload, "amountDue");
+            putIfPresent(vars, "amountDue", payload, "amountDue");
+            putIfPresent(vars, "dueDate", payload, "dueDate");
+            putIfPresent(vars, "installmentNumber", payload, "installmentNumber");
         }
         return vars;
     }

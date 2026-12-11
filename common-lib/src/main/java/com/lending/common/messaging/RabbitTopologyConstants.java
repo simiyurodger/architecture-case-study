@@ -12,6 +12,7 @@ public final class RabbitTopologyConstants {
     public static final String RK_LOAN_DISBURSED = "loan.disbursed";
     public static final String RK_LOAN_REPAID = "loan.repaid";
     public static final String RK_LOAN_DEFAULTED = "loan.defaulted";
+    public static final String RK_LOAN_DUE_REMINDER = "loan.due.reminder";
     public static final String RK_INSTALLMENT_OVERDUE = "loan.installment.overdue";
     public static final String RK_CUSTOMER_LIMIT_UPDATED = "customer.limit.updated";
 
