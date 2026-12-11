@@ -1,0 +1,219 @@
+@baseUrl = http://localhost:8080
+@customerPort = http://localhost:8081
+@productPort = http://localhost:8082
+@loanPort = http://localhost:8083
+@notificationPort = http://localhost:8084
+@loanIdempotencyKey = REST-{{$guid}}
+
+### Gateway health
+GET {{baseUrl}}/actuator/health
+Accept: application/json
+
+### Gateway liveness
+GET {{baseUrl}}/actuator/health/liveness
+Accept: application/json
+
+### Gateway readiness
+GET {{baseUrl}}/actuator/health/readiness
+Accept: application/json
+
+### Gateway routes
+GET {{baseUrl}}/actuator/gateway/routes
+Accept: application/json
+
+### OpenAPI
+GET {{baseUrl}}/v3/api-docs
+Accept: application/json
+
+### Customer service health
+GET {{customerPort}}/actuator/health
+Accept: application/json
+
+### Product service health
+GET {{productPort}}/actuator/health
+Accept: application/json
+
+### Loan service health
+GET {{loanPort}}/actuator/health
+Accept: application/json
+
+### Notification service health
+GET {{notificationPort}}/actuator/health
+Accept: application/json
+
+### Create customer
+# @name createCustomer
+POST {{baseUrl}}/api/v1/customers
+Content-Type: application/json
+X-Api-Client: rest-client
+
+{
+  "fullName": "REST Client Customer",
+  "email": "rest.{{$guid}}@example.com",
+  "phoneNumber": "+2547{{$randomInt 10000000 99999999}}",
+  "segment": "STANDARD",
+  "creditScore": 740,
+  "consolidatedBillingDay": 25,
+  "preferredChannel": "SMS",
+  "initialMaxLimit": 100000,
+  "currency": "KES"
+}
+
+### List customers
+GET {{baseUrl}}/api/v1/customers
+Accept: application/json
+
+### Get created customer
+GET {{baseUrl}}/api/v1/customers/{{createCustomer.response.body.$.id}}
+Accept: application/json
+
+### Update created customer
+PUT {{baseUrl}}/api/v1/customers/{{createCustomer.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "fullName": "REST Client Customer Updated",
+  "phoneNumber": "+2547{{$randomInt 10000000 99999999}}",
+  "segment": "VIP",
+  "creditScore": 780,
+  "consolidatedBillingDay": 20,
+  "preferredChannel": "EMAIL"
+}
+
+### Adjust customer limit
+PATCH {{baseUrl}}/api/v1/customers/{{createCustomer.response.body.$.id}}/limit
+Content-Type: application/json
+
+{
+  "newMaxLimit": 150000
+}
+
+### Create product
+# @name createProduct
+POST {{baseUrl}}/api/v1/products
+Content-Type: application/json
+
+{
+  "code": "REST-{{$guid}}",
+  "name": "REST Client Loan",
+  "description": "Loan product created from VS Code REST Client",
+  "currency": "KES",
+  "minAmount": 5000,
+  "maxAmount": 150000,
+  "tenureValue": 30,
+  "tenureUnit": "DAYS",
+  "defaultStructure": "INSTALLMENTS",
+  "installmentCount": 2,
+  "gracePeriodDays": 3,
+  "writeOffDays": 90,
+  "fees": [
+    {
+      "feeType": "SERVICE_FEE",
+      "calculationType": "PERCENTAGE",
+      "amount": 5,
+      "applicationTiming": "ORIGINATION",
+      "daysAfterDue": 0
+    },
+    {
+      "feeType": "DAILY_FEE",
+      "calculationType": "PERCENTAGE",
+      "amount": 0.15,
+      "applicationTiming": "DAILY_ACCRUAL",
+      "daysAfterDue": 1
+    },
+    {
+      "feeType": "LATE_FEE",
+      "calculationType": "FIXED",
+      "amount": 500,
+      "applicationTiming": "OVERDUE",
+      "daysAfterDue": 3
+    }
+  ]
+}
+
+### List active products
+GET {{baseUrl}}/api/v1/products
+Accept: application/json
+
+### Get created product
+GET {{baseUrl}}/api/v1/products/{{createProduct.response.body.$.id}}
+Accept: application/json
+
+### Deactivate created product
+PATCH {{baseUrl}}/api/v1/products/{{createProduct.response.body.$.id}}/status?active=false
+
+### Reactivate created product
+PATCH {{baseUrl}}/api/v1/products/{{createProduct.response.body.$.id}}/status?active=true
+
+### Originate loan
+# @name originateLoan
+POST {{baseUrl}}/api/v1/loans
+Content-Type: application/json
+Idempotency-Key: {{loanIdempotencyKey}}
+
+{
+  "customerId": "{{createCustomer.response.body.$.id}}",
+  "productId": "{{createProduct.response.body.$.id}}",
+  "principalAmount": 40000,
+  "consolidatedBilling": true
+}
+
+### Replay loan with the same idempotency key
+POST {{baseUrl}}/api/v1/loans
+Content-Type: application/json
+Idempotency-Key: {{loanIdempotencyKey}}
+
+{
+  "customerId": "{{createCustomer.response.body.$.id}}",
+  "productId": "{{createProduct.response.body.$.id}}",
+  "principalAmount": 40000,
+  "consolidatedBilling": true
+}
+
+### Get created loan
+GET {{baseUrl}}/api/v1/loans/{{originateLoan.response.body.$.id}}
+Accept: application/json
+
+### Get loan by reference
+GET {{baseUrl}}/api/v1/loans/reference/{{originateLoan.response.body.$.loanReference}}
+Accept: application/json
+
+### List loans for customer
+GET {{baseUrl}}/api/v1/loans/customer/{{createCustomer.response.body.$.id}}
+Accept: application/json
+
+### Reject loan above credit limit
+POST {{baseUrl}}/api/v1/loans
+Content-Type: application/json
+Idempotency-Key: EXCESSIVE-{{$guid}}
+
+{
+  "customerId": "{{createCustomer.response.body.$.id}}",
+  "productId": "{{createProduct.response.body.$.id}}",
+  "principalAmount": 200000,
+  "consolidatedBilling": false
+}
+
+### Repay created loan
+POST {{baseUrl}}/api/v1/loans/{{originateLoan.response.body.$.id}}/repayments
+Content-Type: application/json
+
+{
+  "amount": 42000,
+  "paymentReference": "REST-PAY-{{$guid}}",
+  "currency": "KES"
+}
+
+### Get notifications for customer
+GET {{baseUrl}}/api/v1/notifications/customer/{{createCustomer.response.body.$.id}}
+Accept: application/json
+
+### Cancel a loan in OPEN status
+POST {{baseUrl}}/api/v1/loans/{{originateLoan.response.body.$.id}}/cancel
+
+### Write off an overdue loan
+POST {{baseUrl}}/api/v1/loans/{{originateLoan.response.body.$.id}}/write-off
+
+### Gateway fallback
+GET {{baseUrl}}/fallback
+Accept: application/json

@@ -219,6 +219,20 @@ Important loan operations:
 - Cancel a loan: `POST /api/v1/loans/{loanId}/cancel`
 - Write off a loan: `POST /api/v1/loans/{loanId}/write-off`
 
+## REST Client quick tests
+
+The VS Code REST Client file at [lending-platform.http](/workspaces/architecture-case-study/lending-platform.http) covers the complete happy-path flow:
+
+- Infrastructure and service health
+- OpenAPI and gateway routes
+- Customer create, read, update, and limit adjustment
+- Product create, read, deactivate, and reactivate
+- Loan create, replay, read, excess-limit rejection, and repayment
+- Notification retrieval
+- Gateway fallback
+
+Start the infrastructure and services, open the file in VS Code, and send each request individually.
+
 ## Quality gates
 
 The test suite is split by speed and purpose.
