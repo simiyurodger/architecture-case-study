@@ -1,4 +1,4 @@
-.PHONY: infra-up infra-down migrate build customer product loan notification gateway run-all stop-all test-e2e
+.PHONY: infra-up infra-down migrate build customer product loan notification gateway run-all stop-all test-unit test-integration test-e2e
 
 infra-up:
 	docker compose up -d
@@ -37,6 +37,17 @@ run-all:
 
 stop-all:
 	pkill -f "spring-boot:run" || true
+
+test-unit:
+	mvn test -pl common-lib -Dtest=DomainEventEnvelopeTest && \
+	mvn test -pl loan-service -Dtest=FeeCalculatorTest
+
+test-integration:
+	mvn test -pl db-migrator -Dtest=SchemaValidationTest && \
+	mvn test -pl customer-service -Dtest=CustomerServiceIntegrationTest && \
+	mvn test -pl product-service -Dtest=ProductServiceIntegrationTest && \
+	mvn test -pl notification-service -Dtest=NotificationServiceIntegrationTest && \
+	mvn test -pl api-gateway -Dtest=FallbackControllerTest,RouteConfigurationTest
 
 test-e2e:
 	mvn test -pl api-gateway -Dgroups=e2e
