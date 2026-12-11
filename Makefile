@@ -1,4 +1,4 @@
-.PHONY: infra-up infra-down migrate build customer product loan notification gateway run-all stop-all test-unit test-integration test-e2e
+.PHONY: infra-up infra-down migrate build customer product loan notification gateway run-all stop-all test-unit test-integration test-e2e dependency-check
 
 infra-up:
 	docker compose up -d
@@ -52,3 +52,6 @@ test-integration:
 
 test-e2e:
 	mvn test -pl api-gateway -Dgroups=e2e
+
+dependency-check:
+	mvn org.owasp:dependency-check-maven:12.1.0:check -DfailBuildOnCVSS=7

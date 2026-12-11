@@ -255,6 +255,21 @@ The test suite is split by speed and purpose.
 | Gateway | Check fallback and route configuration | `api-gateway/src/test` | `mvn test -pl api-gateway -Dtest=FallbackControllerTest,RouteConfigurationTest` |
 | Build | Compile every module | Repository root | `make build` |
 | Acceptance | Exercise the complete API flow | `api-gateway/src/test/java/com/lending/gateway/e2e` | `make test-e2e` |
+| Static analysis | Find Java code risks | GitHub Actions CodeQL | Automated |
+| Dependency CVE check | Check Maven dependencies against known vulnerabilities | OWASP Dependency-Check | `make dependency-check` |
+
+## Continuous integration
+
+Pushes to `main` and pull requests run GitHub Actions in four stages:
+
+1. Compile every Maven module.
+2. Run common and loan unit tests.
+3. Run migration and service integration tests.
+4. Start Docker infrastructure and all services, then run the end-to-end acceptance suite.
+
+Before these stages, the workflow runs CodeQL and OWASP dependency checks. Pull requests also run GitHub dependency review for newly introduced high-severity vulnerabilities.
+
+The workflow is in [.github/workflows/ci.yml](/workspaces/architecture-case-study/.github/workflows/ci.yml). It runs on every push to `main`, so direct pushes receive the same build and test protection. Pull requests run the same checks plus dependency review. To require checks before merging pull requests, enable branch protection for `main`.
 
 Run unit tests:
 

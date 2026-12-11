@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: java-kotlin
+      - name: Compile for static analysis
+        run: mvn clean compile -DskipTests
+      - name: Analyze with CodeQL
+        uses: github/codeql-action/analyze@v3
+      - name: Check dependencies for known CVEs
+        run: mvn org.owasp:dependency-check-maven:12.1.0:check -DfailBuildOnCVSS=7
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build
+        run: mvn clean install -DskipTests
+
+  unit:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Common library unit tests
+        run: mvn test -pl common-lib -Dtest=DomainEventEnvelopeTest
+      - name: Loan unit tests
+        run: mvn test -pl loan-service -Dtest=FeeCalculatorTest
+
+  integration:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Migration tests
+        run: mvn test -pl db-migrator -Dtest=SchemaValidationTest
+      - name: Customer integration tests
+        run: mvn test -pl customer-service -Dtest=CustomerServiceIntegrationTest
+      - name: Product integration tests
+        run: mvn test -pl product-service -Dtest=ProductServiceIntegrationTest
+      - name: Loan integration tests
+        run: mvn test -pl loan-service -Dtest=LoanServiceIntegrationTest
+      - name: Notification integration tests
+        run: mvn test -pl notification-service -Dtest=NotificationServiceIntegrationTest
+      - name: API gateway tests
+        run: mvn test -pl api-gateway -Dtest=FallbackControllerTest,RouteConfigurationTest
+
+  acceptance:
+    needs:
+      - unit
+      - integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Start infrastructure
+        run: make infra-up
+      - name: Build application
+        run: mvn clean install -DskipTests
+      - name: Apply migrations
+        run: make migrate
+      - name: Start services
+        run: |
+          make run-all > /tmp/lending-services.log 2>&1 &
+          echo $! > /tmp/lending-services.pid
+      - name: Wait for services
+        run: |
+          for port in 8080 8081 8082 8083 8084; do
+            for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              if curl --fail --silent "http://localhost:${port}/actuator/health" >/dev/null; then
+                echo "Service on port ${port} is ready"
+                break
+              fi
+              if [ "$attempt" -eq 12 ]; then
+                cat /tmp/lending-services.log
+                exit 1
+              fi
+              sleep 5
+            done
+          done
+      - name: Run E2E acceptance tests
+        run: make test-e2e
+      - name: Show service logs
+        if: failure()
+        run: cat /tmp/lending-services.log
+      - name: Stop services
+        if: always()
+        run: make stop-all || true
+      - name: Stop infrastructure
+        if: always()
+        run: make infra-down
