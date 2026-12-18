@@ -106,7 +106,7 @@ jobs:
       - name: Start infrastructure
         run: make infra-up
       - name: Download Maven packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: maven-packages
           path: /tmp/maven-packages
