@@ -47,7 +47,7 @@ jobs:
           mkdir -p /tmp/maven-packages
           tar -czf /tmp/maven-packages/maven-packages.tgz -C ~/.m2/repository com/lending
       - name: Upload Maven packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: maven-packages
           path: /tmp/maven-packages/maven-packages.tgz
